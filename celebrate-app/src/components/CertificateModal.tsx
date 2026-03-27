@@ -114,6 +114,12 @@ export default function CertificateModal({ recipientName, message, analysis, onC
   const cardRef         = useRef<HTMLDivElement>(null);
   const [showEmoji, setShowEmoji]       = useState(false);
   const [downloading, setDownloading]   = useState(false);
+  const [toast, setToast]               = useState<{ msg: string; ok: boolean } | null>(null);
+
+  const showToast = (msg: string, ok: boolean) => {
+    setToast({ msg, ok });
+    setTimeout(() => setToast(null), 3500);
+  };
   const date = getJapaneseDate();
   const { bandGradient, sealFrom, sealTo, accentRgb, confettiColors, epithet, epithetEn, toneLabel } = analysis;
 
@@ -180,35 +186,33 @@ export default function CertificateModal({ recipientName, message, analysis, onC
 
     setDownloading(true);
     try {
-      // Dynamically import html2canvas (avoid SSR issues)
-      const html2canvas = (await import('html2canvas')).default;
+      const { toPng } = await import('html-to-image');
 
-      // Wait for fonts to be ready
-      await document.fonts.ready;
-
-      const canvas = await html2canvas(card, {
-        scale: 2,                // 2× retina
-        useCORS: true,
-        allowTaint: true,
-        backgroundColor: null,  // preserve transparency
-        logging: false,
-        onclone: (clonedDoc) => {
-          // Make sure cloned element is fully visible
-          const clonedCard = clonedDoc.getElementById('certificate-card');
-          if (clonedCard) {
-            clonedCard.style.boxShadow = 'none';
-            clonedCard.style.borderRadius = '12px';
-          }
-        },
+      // Render twice: first call warms up font cache, second is the real capture
+      await toPng(card, { cacheBust: true, pixelRatio: 2 });
+      const dataUrl = await toPng(card, {
+        cacheBust: true,
+        pixelRatio: 2,
+        backgroundColor: '#F5EDD8',
+        style: { boxShadow: 'none', borderRadius: '12px' },
       });
 
-      const link = document.createElement('a');
       const safeRecipient = recipientName.replace(/[^\w\u3040-\u30FF\u4E00-\u9FFF]/g, '_');
-      link.download = `celebrate_${safeRecipient}_${date.replace(/[年月日]/g, '-').slice(0, -1)}.png`;
-      link.href = canvas.toDataURL('image/png');
+      const safeDate      = date.replace(/年|月/g, '-').replace(/日/, '');
+      const filename      = `celebrate_${safeRecipient}_${safeDate}.png`;
+
+      const link    = document.createElement('a');
+      link.href     = dataUrl;
+      link.download = filename;
+      link.style.display = 'none';
+      document.body.appendChild(link);
       link.click();
+      document.body.removeChild(link);
+
+      showToast('✅ 画像を保存しました！', true);
     } catch (err) {
       console.error('Download failed:', err);
+      showToast('❌ 保存に失敗しました。もう一度お試しください。', false);
     } finally {
       setDownloading(false);
     }
@@ -218,6 +222,31 @@ export default function CertificateModal({ recipientName, message, analysis, onC
     <>
       {/* Emoji rain overlay */}
       {showEmoji && <EmojiRain onDone={() => setShowEmoji(false)} totalMs={4200} />}
+
+      {/* Toast notification */}
+      {toast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '2rem',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 9999,
+            padding: '0.75rem 1.5rem',
+            borderRadius: '9999px',
+            background: toast.ok ? 'rgba(30,80,50,0.95)' : 'rgba(100,20,20,0.95)',
+            color: '#fff',
+            fontFamily: "'Cormorant Garamond', serif",
+            fontSize: '0.95rem',
+            letterSpacing: '0.06em',
+            boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
+            backdropFilter: 'blur(8px)',
+            animation: 'reveal 0.3s ease',
+          }}
+        >
+          {toast.msg}
+        </div>
+      )}
 
       {/* Backdrop */}
       <div
